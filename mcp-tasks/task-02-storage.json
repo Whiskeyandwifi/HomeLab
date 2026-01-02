@@ -1,0 +1,130 @@
+{
+  "task_name": "ZFS Storage Pool Creation",
+  "description": "Create ZFS pools on the 900GB NVMe partitions on all three nodes and register them in Proxmox storage configuration",
+  "target_nodes": ["pve1", "pve2", "pve3"],
+  "execution_mode": "sequential",
+  "requires_approval": true,
+  "prerequisites": [
+    "NVMe drives partitioned (100GB OS, 900GB ZFS)",
+    "Network configuration completed (task-01)",
+    "ZFS kernel modules loaded"
+  ],
+  "warnings": [
+    "DESTRUCTIVE: Will create ZFS pool on /dev/nvme0n1p2",
+    "Any existing data on /dev/nvme0n1p2 will be lost",
+    "Ensure backup of critical data before proceeding"
+  ],
+  "operations": [
+    {
+      "step": 1,
+      "type": "validation",
+      "description": "Verify partition exists and is not in use",
+      "target": "all_nodes",
+      "commands": [
+        "lsblk /dev/nvme0n1p2",
+        "! zpool list rpool-local 2>/dev/null"
+      ],
+      "expected_output": "nvme0n1p2 partition exists, no existing rpool-local",
+      "on_failure": "abort"
+    },
+    {
+      "step": 2,
+      "type": "ssh",
+      "description": "Create ZFS pool on pve1",
+      "target": "pve1",
+      "script": "/root/proxmox-cluster/scripts/03-zfs-pool-create.sh",
+      "expected_output": "ZFS pool created successfully",
+      "on_failure": "abort"
+    },
+    {
+      "step": 3,
+      "type": "validation",
+      "description": "Verify ZFS pool on pve1",
+      "target": "pve1",
+      "commands": [
+        "zpool status rpool-local | grep ONLINE",
+        "zfs get compression rpool-local | grep lz4",
+        "pvesm status | grep local-zfs"
+      ],
+      "expected_output": "Pool ONLINE, compression lz4, storage registered",
+      "on_failure": "abort"
+    },
+    {
+      "step": 4,
+      "type": "ssh",
+      "description": "Create ZFS pool on pve2",
+      "target": "pve2",
+      "script": "/root/proxmox-cluster/scripts/03-zfs-pool-create.sh",
+      "expected_output": "ZFS pool created successfully",
+      "on_failure": "abort"
+    },
+    {
+      "step": 5,
+      "type": "validation",
+      "description": "Verify ZFS pool on pve2",
+      "target": "pve2",
+      "commands": [
+        "zpool status rpool-local | grep ONLINE",
+        "zfs get compression rpool-local | grep lz4",
+        "pvesm status | grep local-zfs"
+      ],
+      "expected_output": "Pool ONLINE, compression lz4, storage registered",
+      "on_failure": "abort"
+    },
+    {
+      "step": 6,
+      "type": "ssh",
+      "description": "Create ZFS pool on pve3",
+      "target": "pve3",
+      "script": "/root/proxmox-cluster/scripts/03-zfs-pool-create.sh",
+      "expected_output": "ZFS pool created successfully",
+      "on_failure": "abort"
+    },
+    {
+      "step": 7,
+      "type": "validation",
+      "description": "Verify ZFS pool on pve3 and overall storage health",
+      "target": "pve3",
+      "commands": [
+        "zpool status rpool-local | grep ONLINE",
+        "zfs get compression rpool-local | grep lz4",
+        "pvesm status | grep local-zfs",
+        "zpool list rpool-local"
+      ],
+      "expected_output": "Pool ONLINE, compression lz4, storage registered",
+      "on_failure": "abort"
+    }
+  ],
+  "success_criteria": [
+    "ZFS pool 'rpool-local' created on all 3 nodes",
+    "Pool status: ONLINE on all nodes",
+    "Compression enabled (lz4)",
+    "Recordsize: 128K",
+    "Proxmox storage 'local-zfs' registered on all nodes",
+    "ARC limits configured (16GB max, 8GB min)"
+  ],
+  "rollback": [
+    {
+      "description": "Destroy ZFS pool if creation fails",
+      "commands": [
+        "zpool destroy rpool-local",
+        "pvesm remove local-zfs"
+      ],
+      "note": "This will remove all data in the pool"
+    }
+  ],
+  "estimated_duration": "10-15 minutes",
+  "post_validation": {
+    "description": "Create test dataset to verify ZFS functionality",
+    "commands": [
+      "zfs create rpool-local/test",
+      "dd if=/dev/zero of=/rpool-local/test/testfile bs=1M count=100",
+      "zfs destroy rpool-local/test"
+    ]
+  },
+  "notes": [
+    "ZFS ARC will consume up to 16GB RAM (configured limit)",
+    "Automatic hourly snapshots configured via cron",
+    "Retention: 24 hours (24 snapshots)"
+  ]
+}

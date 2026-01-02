@@ -1,0 +1,94 @@
+# ZFS Replication Configuration for Proxmox Cluster
+# This file defines replication jobs between all node pairs
+
+replication:
+  enabled: true
+  network: 10.0.40.0/24  # VLAN 40 (dedicated replication network)
+  schedule: "*/1"         # Every 1 minute (60 seconds)
+  rate_limit: 100         # MB/s rate limit per job (adjust for 1GbE)
+
+# Bidirectional replication jobs
+# Each node replicates to every other node
+jobs:
+  # Node 1 -> Node 2
+  - id: rep-pve1-to-pve2
+    source:
+      node: pve1
+      ip: 10.0.40.11
+    target:
+      node: pve2
+      ip: 10.0.40.12
+    schedule: "*/1"
+    enabled: true
+    comment: "Replicate pve1 VMs/containers to pve2"
+
+  # Node 1 -> Node 3
+  - id: rep-pve1-to-pve3
+    source:
+      node: pve1
+      ip: 10.0.40.11
+    target:
+      node: pve3
+      ip: 10.0.40.13
+    schedule: "*/1"
+    enabled: true
+    comment: "Replicate pve1 VMs/containers to pve3"
+
+  # Node 2 -> Node 1
+  - id: rep-pve2-to-pve1
+    source:
+      node: pve2
+      ip: 10.0.40.12
+    target:
+      node: pve1
+      ip: 10.0.40.11
+    schedule: "*/1"
+    enabled: true
+    comment: "Replicate pve2 VMs/containers to pve1"
+
+  # Node 2 -> Node 3
+  - id: rep-pve2-to-pve3
+    source:
+      node: pve2
+      ip: 10.0.40.12
+    target:
+      node: pve3
+      ip: 10.0.40.13
+    schedule: "*/1"
+    enabled: true
+    comment: "Replicate pve2 VMs/containers to pve3"
+
+  # Node 3 -> Node 1
+  - id: rep-pve3-to-pve1
+    source:
+      node: pve3
+      ip: 10.0.40.13
+    target:
+      node: pve1
+      ip: 10.0.40.11
+    schedule: "*/1"
+    enabled: true
+    comment: "Replicate pve3 VMs/containers to pve1"
+
+  # Node 3 -> Node 2
+  - id: rep-pve3-to-pve2
+    source:
+      node: pve3
+      ip: 10.0.40.13
+    target:
+      node: pve2
+      ip: 10.0.40.12
+    schedule: "*/1"
+    enabled: true
+    comment: "Replicate pve3 VMs/containers to pve2"
+
+# Snapshot settings for replication
+snapshots:
+  prefix: "autorep"
+  retention:
+    count: 10             # Keep last 10 replication snapshots
+    time: 86400           # 24 hours in seconds
+
+  cleanup:
+    enabled: true
+    keep_last: 5          # Always keep at least 5 snapshots

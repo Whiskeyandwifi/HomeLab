@@ -1,0 +1,208 @@
+{
+  "task_name": "Proxmox Cluster Initialization and HA Configuration",
+  "description": "Initialize Proxmox cluster on pve1, join pve2 and pve3, and configure high availability with dual-link Corosync",
+  "target_nodes": ["pve1", "pve2", "pve3"],
+  "execution_mode": "sequential",
+  "requires_approval": true,
+  "prerequisites": [
+    "Network configuration completed (task-01)",
+    "ZFS storage configured (task-02)",
+    "All nodes reachable on Corosync VLANs (20, 30)"
+  ],
+  "warnings": [
+    "Cluster creation is irreversible without destroying and recreating",
+    "Nodes cannot be in multiple clusters simultaneously",
+    "Cluster join requires root password of primary node"
+  ],
+  "operations": [
+    {
+      "step": 1,
+      "type": "validation",
+      "description": "Pre-flight checks for cluster creation",
+      "target": "all_nodes",
+      "commands": [
+        "! pvecm status 2>/dev/null",
+        "ping -c 3 10.0.20.11",
+        "ping -c 3 10.0.30.11"
+      ],
+      "expected_output": "Nodes not in cluster, Corosync networks reachable",
+      "on_failure": "abort"
+    },
+    {
+      "step": 2,
+      "type": "ssh",
+      "description": "Initialize cluster on pve1",
+      "target": "pve1",
+      "script": "/root/proxmox-cluster/scripts/04-cluster-init.sh",
+      "expected_output": "Cluster initialization complete",
+      "on_failure": "abort"
+    },
+    {
+      "step": 3,
+      "type": "validation",
+      "description": "Verify cluster on pve1",
+      "target": "pve1",
+      "commands": [
+        "pvecm status | grep 'Cluster name: homelab-cluster'",
+        "pvecm status | grep 'Quorate: Yes'",
+        "corosync-cfgtool -s | grep 'Link ID 0'",
+        "corosync-cfgtool -s | grep 'Link ID 1'"
+      ],
+      "expected_output": "Cluster created, quorate, both Corosync links active",
+      "on_failure": "abort"
+    },
+    {
+      "step": 4,
+      "type": "ssh",
+      "description": "Join pve2 to cluster",
+      "target": "pve2",
+      "script": "/root/proxmox-cluster/scripts/05-cluster-join.sh",
+      "interactive_prompts": [
+        {
+          "prompt": "Please enter superuser (root) password",
+          "response": "$ROOT_PASSWORD",
+          "note": "Password for pve1 root user"
+        }
+      ],
+      "expected_output": "Cluster join complete",
+      "on_failure": "abort"
+    },
+    {
+      "step": 5,
+      "type": "validation",
+      "description": "Verify pve2 joined cluster",
+      "target": "pve2",
+      "commands": [
+        "pvecm status | grep 'Nodes: 2'",
+        "pvecm nodes | grep pve1",
+        "pvecm nodes | grep pve2"
+      ],
+      "expected_output": "2 nodes in cluster (pve1, pve2)",
+      "on_failure": "abort"
+    },
+    {
+      "step": 6,
+      "type": "ssh",
+      "description": "Join pve3 to cluster",
+      "target": "pve3",
+      "script": "/root/proxmox-cluster/scripts/05-cluster-join.sh",
+      "interactive_prompts": [
+        {
+          "prompt": "Please enter superuser (root) password",
+          "response": "$ROOT_PASSWORD",
+          "note": "Password for pve1 root user"
+        }
+      ],
+      "expected_output": "Cluster join complete",
+      "on_failure": "abort"
+    },
+    {
+      "step": 7,
+      "type": "validation",
+      "description": "Verify all nodes in cluster",
+      "target": "pve1",
+      "commands": [
+        "pvecm status | grep 'Nodes: 3'",
+        "pvecm status | grep 'Expected votes: 3'",
+        "pvecm status | grep 'Quorum: 2'",
+        "pvecm nodes | grep pve1",
+        "pvecm nodes | grep pve2",
+        "pvecm nodes | grep pve3"
+      ],
+      "expected_output": "3 nodes in cluster, quorum 2/3",
+      "on_failure": "abort"
+    },
+    {
+      "step": 8,
+      "type": "ssh",
+      "description": "Configure High Availability",
+      "target": "pve1",
+      "script": "/root/proxmox-cluster/scripts/06-ha-config.sh",
+      "expected_output": "High Availability configuration complete",
+      "on_failure": "warn"
+    },
+    {
+      "step": 9,
+      "type": "validation",
+      "description": "Verify HA configuration",
+      "target": "pve1",
+      "commands": [
+        "ha-manager groupconfig Main-HA-Group",
+        "systemctl is-active pve-ha-lrm",
+        "systemctl is-active pve-ha-crm",
+        "lsmod | grep softdog",
+        "ls /dev/watchdog"
+      ],
+      "expected_output": "HA group exists, HA services running, watchdog configured",
+      "on_failure": "warn"
+    }
+  ],
+  "success_criteria": [
+    "Cluster 'homelab-cluster' created",
+    "All 3 nodes visible in cluster (pve1, pve2, pve3)",
+    "Quorum: 3/3 votes, quorum threshold: 2",
+    "Both Corosync links (Link 0, Link 1) active on all nodes",
+    "HA group 'Main-HA-Group' configured with all nodes",
+    "HA services (pve-ha-lrm, pve-ha-crm) running on all nodes",
+    "Watchdog fencing configured (softdog module loaded)"
+  ],
+  "rollback": [
+    {
+      "description": "Remove nodes from cluster (DESTRUCTIVE)",
+      "note": "This requires manual intervention and cluster destruction",
+      "commands": [
+        "systemctl stop pve-cluster corosync",
+        "pmxcfs -l",
+        "rm /etc/pve/corosync.conf",
+        "rm /etc/corosync/corosync.conf",
+        "systemctl start pve-cluster"
+      ],
+      "warning": "Only use in emergency. Cluster must be rebuilt from scratch."
+    }
+  ],
+  "estimated_duration": "15-20 minutes",
+  "post_validation": {
+    "description": "Test cluster failover simulation",
+    "commands": [
+      "# Create test container on pve1",
+      "pct create 999 local:vztmpl/debian-11-standard_11.0-1_amd64.tar.gz --hostname test-cluster --memory 512 --net0 name=eth0,bridge=vmbr0,ip=dhcp --storage local-zfs",
+      "# Add to HA",
+      "ha-manager add ct:999 --group Main-HA-Group",
+      "# Verify HA status",
+      "ha-manager status | grep 999"
+    ],
+    "note": "This test container can be destroyed after validation: pct destroy 999"
+  },
+  "corosync_config_reference": {
+    "cluster_name": "homelab-cluster",
+    "transport": "knet",
+    "link0": {
+      "network": "10.0.20.0/24",
+      "priority": 1,
+      "nodes": {
+        "pve1": "10.0.20.11",
+        "pve2": "10.0.20.12",
+        "pve3": "10.0.20.13"
+      }
+    },
+    "link1": {
+      "network": "10.0.30.0/24",
+      "priority": 0,
+      "nodes": {
+        "pve1": "10.0.30.11",
+        "pve2": "10.0.30.12",
+        "pve3": "10.0.30.13"
+      }
+    },
+    "totem": {
+      "token_timeout": 3000,
+      "token_retransmits_before_loss_const": 10
+    }
+  },
+  "notes": [
+    "Cluster creation creates /etc/pve shared filesystem (pmxcfs)",
+    "Corosync uses UDP ports 5404-5406",
+    "Quorum requires majority (2 out of 3 nodes)",
+    "HA failover requires replicated storage (configured in task-04)"
+  ]
+}

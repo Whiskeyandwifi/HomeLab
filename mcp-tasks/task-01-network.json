@@ -1,0 +1,135 @@
+{
+  "task_name": "Network Configuration - VLANs and IP Addressing",
+  "description": "Configure VLAN-aware bridges (vmbr0, vmbr1) and assign IP addresses for management, Corosync links, and replication on all three nodes",
+  "target_nodes": ["pve1", "pve2", "pve3"],
+  "execution_mode": "sequential",
+  "requires_approval": true,
+  "prerequisites": [
+    "Proxmox VE 8.x installed on all nodes",
+    "Physical network connectivity established",
+    "SSH access to all nodes as root"
+  ],
+  "operations": [
+    {
+      "step": 1,
+      "type": "validation",
+      "description": "Verify physical interfaces exist",
+      "target": "all_nodes",
+      "command": "ip link show eno1 && ip link show eno2",
+      "expected_output": "state UP",
+      "on_failure": "abort"
+    },
+    {
+      "step": 2,
+      "type": "ssh",
+      "description": "Configure network on pve1",
+      "target": "pve1",
+      "script": "/root/proxmox-cluster/scripts/02-network-reconfigure.sh",
+      "interactive_prompts": [
+        {
+          "prompt": "Apply network configuration now?",
+          "response": "yes"
+        }
+      ],
+      "on_failure": "abort"
+    },
+    {
+      "step": 3,
+      "type": "validation",
+      "description": "Verify pve1 network configuration",
+      "target": "pve1",
+      "commands": [
+        "ip addr show vmbr0.10 | grep 10.0.10.11",
+        "ip addr show vmbr0.20 | grep 10.0.20.11",
+        "ip addr show vmbr1.30 | grep 10.0.30.11",
+        "ip addr show vmbr1.40 | grep 10.0.40.11",
+        "ping -c 3 10.0.10.1"
+      ],
+      "expected_output": "0% packet loss",
+      "on_failure": "abort"
+    },
+    {
+      "step": 4,
+      "type": "ssh",
+      "description": "Configure network on pve2",
+      "target": "pve2",
+      "script": "/root/proxmox-cluster/scripts/02-network-reconfigure.sh",
+      "interactive_prompts": [
+        {
+          "prompt": "Apply network configuration now?",
+          "response": "yes"
+        }
+      ],
+      "on_failure": "abort"
+    },
+    {
+      "step": 5,
+      "type": "validation",
+      "description": "Verify pve2 network configuration",
+      "target": "pve2",
+      "commands": [
+        "ip addr show vmbr0.10 | grep 10.0.10.12",
+        "ip addr show vmbr0.20 | grep 10.0.20.12",
+        "ip addr show vmbr1.30 | grep 10.0.30.12",
+        "ip addr show vmbr1.40 | grep 10.0.40.12",
+        "ping -c 3 10.0.10.1",
+        "ping -c 3 10.0.20.11"
+      ],
+      "expected_output": "0% packet loss",
+      "on_failure": "abort"
+    },
+    {
+      "step": 6,
+      "type": "ssh",
+      "description": "Configure network on pve3",
+      "target": "pve3",
+      "script": "/root/proxmox-cluster/scripts/02-network-reconfigure.sh",
+      "interactive_prompts": [
+        {
+          "prompt": "Apply network configuration now?",
+          "response": "yes"
+        }
+      ],
+      "on_failure": "abort"
+    },
+    {
+      "step": 7,
+      "type": "validation",
+      "description": "Verify pve3 network configuration and inter-node connectivity",
+      "target": "pve3",
+      "commands": [
+        "ip addr show vmbr0.10 | grep 10.0.10.13",
+        "ip addr show vmbr0.20 | grep 10.0.20.13",
+        "ip addr show vmbr1.30 | grep 10.0.30.13",
+        "ip addr show vmbr1.40 | grep 10.0.40.13",
+        "ping -c 3 10.0.10.1",
+        "ping -c 3 10.0.20.11",
+        "ping -c 3 10.0.30.11",
+        "ping -c 3 10.0.40.11"
+      ],
+      "expected_output": "0% packet loss",
+      "on_failure": "abort"
+    }
+  ],
+  "success_criteria": [
+    "All VLAN interfaces (10, 20, 30, 40) configured on all nodes",
+    "All nodes can ping gateway (10.0.10.1)",
+    "All nodes can ping each other on all VLANs",
+    "No network errors in system logs"
+  ],
+  "rollback": [
+    {
+      "description": "Restore original network configuration",
+      "commands": [
+        "cp /etc/network/interfaces.backup/interfaces-* /etc/network/interfaces",
+        "systemctl restart networking"
+      ]
+    }
+  ],
+  "estimated_duration": "15-20 minutes",
+  "notes": [
+    "Network restart may temporarily disconnect SSH sessions",
+    "Ensure console access is available if remote SSH fails",
+    "Backup of original /etc/network/interfaces is automatically created"
+  ]
+}

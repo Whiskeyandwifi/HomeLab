@@ -1,0 +1,52 @@
+# ZFS Storage Configuration for Proxmox 3-Node Cluster
+# This file defines ZFS pool parameters for each node
+
+pool_name: rpool-local
+pool_type: zfs
+device: /dev/nvme0n1p2  # 900GB partition
+
+zfs_options:
+  compression: lz4
+  atime: off
+  recordsize: 128K
+  sync: standard
+  xattr: sa
+  dnodesize: auto
+  relatime: on
+
+snapshot_policy:
+  enabled: true
+  frequency: hourly
+  retention: 24  # Keep 24 hourly snapshots (1 day)
+  prefix: auto
+
+proxmox_storage:
+  storage_id: local-zfs
+  content:
+    - images      # VM disks
+    - rootdir     # Container filesystems
+  thin_provision: true
+  nodes:
+    - pve1
+    - pve2
+    - pve3
+
+# Disk partitioning scheme (for reference)
+partitions:
+  /dev/nvme0n1p1:
+    size: 100GB
+    filesystem: ext4
+    mount: /
+    label: proxmox-root
+
+  /dev/nvme0n1p2:
+    size: 900GB
+    filesystem: zfs
+    pool: rpool-local
+    label: proxmox-zfs
+
+# Performance tuning
+tuning:
+  arc_max: 16G  # Max ARC cache (adjust based on 32GB RAM)
+  arc_min: 8G   # Min ARC cache
+  prefetch: metadata  # Only prefetch metadata, not data

@@ -1,0 +1,101 @@
+# Network Configuration for Proxmox 3-Node Cluster
+# This file defines the network topology for all three nodes
+
+cluster_name: homelab-cluster
+gateway: 10.0.10.1
+dns_servers:
+  - 1.1.1.1
+  - 8.8.8.8
+
+vlans:
+  management:
+    id: 10
+    subnet: 10.0.10.0/24
+    description: "Management, Web UI, API, SSH"
+
+  corosync_link0:
+    id: 20
+    subnet: 10.0.20.0/24
+    description: "Primary cluster heartbeat (Corosync Link 0)"
+
+  corosync_link1:
+    id: 30
+    subnet: 10.0.30.0/24
+    description: "Secondary cluster heartbeat (Corosync Link 1)"
+
+  replication:
+    id: 40
+    subnet: 10.0.40.0/24
+    description: "ZFS replication traffic"
+
+nodes:
+  pve1:
+    hostname: pve1
+    interfaces:
+      eno1:
+        # Bridge for management and Corosync Link 0
+        bridge: vmbr0
+        vlan_aware: true
+        vlans:
+          - id: 10
+            ip: 10.0.10.11/24
+            gateway: 10.0.10.1
+          - id: 20
+            ip: 10.0.20.11/24
+
+      eno2:
+        # Bridge for Corosync Link 1 and replication
+        bridge: vmbr1
+        vlan_aware: true
+        vlans:
+          - id: 30
+            ip: 10.0.30.11/24
+          - id: 40
+            ip: 10.0.40.11/24
+
+  pve2:
+    hostname: pve2
+    interfaces:
+      eno1:
+        bridge: vmbr0
+        vlan_aware: true
+        vlans:
+          - id: 10
+            ip: 10.0.10.12/24
+            gateway: 10.0.10.1
+          - id: 20
+            ip: 10.0.20.12/24
+
+      eno2:
+        bridge: vmbr1
+        vlan_aware: true
+        vlans:
+          - id: 30
+            ip: 10.0.30.12/24
+          - id: 40
+            ip: 10.0.40.12/24
+
+  pve3:
+    hostname: pve3
+    interfaces:
+      eno1:
+        bridge: vmbr0
+        vlan_aware: true
+        vlans:
+          - id: 10
+            ip: 10.0.10.13/24
+            gateway: 10.0.10.1
+          - id: 20
+            ip: 10.0.20.13/24
+
+      eno2:
+        bridge: vmbr1
+        vlan_aware: true
+        vlans:
+          - id: 30
+            ip: 10.0.30.13/24
+          - id: 40
+            ip: 10.0.40.13/24
+
+# Network interface file template for /etc/network/interfaces
+# This will be used by the network reconfiguration script

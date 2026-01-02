@@ -1,0 +1,183 @@
+{
+  "task_name": "ZFS Replication Configuration",
+  "description": "Set up ZFS replication jobs between all node pairs for automated VM/container data synchronization",
+  "target_nodes": ["pve1", "pve2", "pve3"],
+  "execution_mode": "sequential",
+  "requires_approval": false,
+  "prerequisites": [
+    "Network configuration completed (task-01)",
+    "ZFS storage configured (task-02)",
+    "Cluster initialized (task-03)",
+    "Replication network (VLAN 40) reachable between all nodes"
+  ],
+  "operations": [
+    {
+      "step": 1,
+      "type": "validation",
+      "description": "Verify replication network connectivity",
+      "target": "all_nodes",
+      "commands": [
+        "ping -c 3 10.0.40.11",
+        "ping -c 3 10.0.40.12",
+        "ping -c 3 10.0.40.13",
+        "zpool status rpool-local | grep ONLINE"
+      ],
+      "expected_output": "All nodes reachable on VLAN 40, ZFS pools healthy",
+      "on_failure": "abort"
+    },
+    {
+      "step": 2,
+      "type": "ssh",
+      "description": "Configure replication framework",
+      "target": "pve1",
+      "script": "/root/proxmox-cluster/scripts/07-replication-setup.sh",
+      "expected_output": "Replication setup complete",
+      "on_failure": "warn"
+    },
+    {
+      "step": 3,
+      "type": "validation",
+      "description": "Verify replication helper script installed",
+      "target": "all_nodes",
+      "commands": [
+        "ls -l /usr/local/bin/pve-add-replication",
+        "cat /root/replication-guide.txt"
+      ],
+      "expected_output": "Helper script exists and is executable",
+      "on_failure": "warn"
+    },
+    {
+      "step": 4,
+      "type": "api",
+      "description": "Create replication job: pve1 -> pve2 (example template)",
+      "target": "pve1",
+      "note": "This is a template. Actual replication jobs are created per-VM/container",
+      "endpoint": "/api2/json/cluster/replication",
+      "method": "POST",
+      "params": {
+        "id": "100-0",
+        "type": "local",
+        "target": "pve2",
+        "guest": 100,
+        "schedule": "*/1",
+        "rate": 100,
+        "comment": "Example replication job for VM 100"
+      },
+      "expected_response": "OK",
+      "on_failure": "skip",
+      "note": "This will fail if VM 100 doesn't exist - that's expected"
+    }
+  ],
+  "success_criteria": [
+    "Replication helper script installed: /usr/local/bin/pve-add-replication",
+    "Replication network (VLAN 40) reachable between all nodes",
+    "ZFS pools healthy on all nodes",
+    "Replication guide created: /root/replication-guide.txt"
+  ],
+  "usage_instructions": {
+    "description": "How to add replication to VMs/containers",
+    "examples": [
+      {
+        "description": "Add replication to VM 100 (to all other nodes)",
+        "command": "pve-add-replication 100"
+      },
+      {
+        "description": "Add replication to VM 100 (only to pve2)",
+        "command": "pve-add-replication 100 pve2"
+      },
+      {
+        "description": "View replication status",
+        "command": "pvesr status"
+      },
+      {
+        "description": "View replication jobs",
+        "command": "pvesr list"
+      },
+      {
+        "description": "View replication logs",
+        "command": "journalctl -u pvesr -f"
+      }
+    ]
+  },
+  "replication_job_template": {
+    "schedule": "*/1",
+    "description": "Every 1 minute",
+    "rate_limit": "100",
+    "unit": "MB/s",
+    "snapshot_prefix": "autorep",
+    "retention": {
+      "count": 10,
+      "time": "24 hours"
+    }
+  },
+  "network_configuration": {
+    "vlan": 40,
+    "subnet": "10.0.40.0/24",
+    "nodes": {
+      "pve1": "10.0.40.11",
+      "pve2": "10.0.40.12",
+      "pve3": "10.0.40.13"
+    },
+    "bandwidth": "100 MB/s (rate-limited per job)"
+  },
+  "post_validation": {
+    "description": "Create test container and verify replication",
+    "commands": [
+      "# Create test container on pve1",
+      "pct create 100 local:vztmpl/debian-11-standard_11.0-1_amd64.tar.gz --hostname test-replication --memory 512 --net0 name=eth0,bridge=vmbr0,ip=dhcp --storage local-zfs",
+      "",
+      "# Add replication to pve2",
+      "pve-add-replication 100 pve2",
+      "",
+      "# Wait for replication to complete (60-90 seconds)",
+      "sleep 90",
+      "",
+      "# Verify replication status",
+      "pvesr status | grep 100",
+      "",
+      "# Check that replica exists on pve2",
+      "ssh root@10.0.40.12 'zfs list | grep vm-100'",
+      "",
+      "# Clean up test container",
+      "pct destroy 100"
+    ],
+    "expected_outcome": "Container replicates to pve2 in < 60 seconds",
+    "success_indicator": "pvesr status shows 'OK' or 'SYNCING'"
+  },
+  "troubleshooting": {
+    "common_issues": [
+      {
+        "issue": "Replication fails with 'cannot connect'",
+        "solution": "Verify SSH connectivity: ssh root@10.0.40.12"
+      },
+      {
+        "issue": "Replication lag high (> 5 minutes)",
+        "solution": "Check network bandwidth: iftop -i vmbr1.40"
+      },
+      {
+        "issue": "Snapshot errors",
+        "solution": "Clean up old snapshots: zfs destroy rpool-local@old-snapshot-name"
+      }
+    ]
+  },
+  "estimated_duration": "5-10 minutes",
+  "notes": [
+    "Replication is configured per-VM/container, not pool-wide",
+    "Initial replication (first sync) takes longer than subsequent deltas",
+    "Replication uses SSH (port 22) over VLAN 40 network",
+    "For HA VMs, replication ensures near-real-time failover with minimal data loss",
+    "Replication snapshots use prefix 'autorep' and are cleaned up automatically"
+  ],
+  "rollback": [
+    {
+      "description": "Remove all replication jobs",
+      "commands": [
+        "# List all jobs",
+        "pvesr list",
+        "# Delete each job",
+        "pvesr delete <job-id>"
+      ],
+      "note": "Replication can be safely removed without data loss"
+    }
+  ]
+}

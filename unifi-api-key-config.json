@@ -1,0 +1,27 @@
+{
+  "unifi-network": {
+    "command": "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3",
+    "args": [
+      "-m",
+      "src.main"
+    ],
+    "env": {
+      "PYTHONPATH": "/Users/Coleman/Library/Python/3.13/lib/python/site-packages",
+      "UNIFI_API_KEY": "your-api-key-here",
+      "UNIFI_HOST": "unifi.ui.com",
+      "UNIFI_PORT": "443",
+      "UNIFI_SITE": "default",
+      "UNIFI_VERIFY_SSL": "true"
+    }
+  }
+}
+
+
+
+
+
+
+
+
+
+

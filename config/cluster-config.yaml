@@ -1,0 +1,80 @@
+# Proxmox Cluster Configuration
+# This file defines cluster initialization and Corosync settings
+
+cluster:
+  name: homelab-cluster
+  expected_votes: 3
+  config_version: 1
+
+corosync:
+  transport: knet
+  version: 3
+
+  links:
+    link0:
+      network: 10.0.20.0/24
+      priority: 1
+      description: "Primary heartbeat on VLAN 20"
+      nodes:
+        pve1: 10.0.20.11
+        pve2: 10.0.20.12
+        pve3: 10.0.20.13
+
+    link1:
+      network: 10.0.30.0/24
+      priority: 0
+      description: "Secondary heartbeat on VLAN 30"
+      nodes:
+        pve1: 10.0.30.11
+        pve2: 10.0.30.12
+        pve3: 10.0.30.13
+
+  totem:
+    token_timeout: 3000      # 3 seconds (default, suitable for 1GbE)
+    token_retransmits_before_loss_const: 10
+    join_timeout: 60
+    consensus_timeout: 3600
+    interface:
+      linknumber: 0
+      knet_link_priority: 1
+
+high_availability:
+  group_name: Main-HA-Group
+
+  nodes:
+    - name: pve1
+      priority: 100
+    - name: pve2
+      priority: 100
+    - name: pve3
+      priority: 100
+
+  settings:
+    shutdown_policy: conditional  # Migrate if possible, else shutdown
+    max_relocate: 1               # Max simultaneous relocations
+    max_restart: 1                # Max simultaneous restarts
+
+  fencing:
+    type: watchdog
+    action: reboot
+    enabled: true
+
+# Node-specific settings
+nodes:
+  pve1:
+    node_id: 1
+    ring0_addr: 10.0.20.11
+    ring1_addr: 10.0.30.11
+    quorum_votes: 1
+
+  pve2:
+    node_id: 2
+    ring0_addr: 10.0.20.12
+    ring1_addr: 10.0.30.12
+    quorum_votes: 1
+
+  pve3:
+    node_id: 3
+    ring0_addr: 10.0.20.13
+    ring1_addr: 10.0.30.13
+    quorum_votes: 1
